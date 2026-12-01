@@ -413,6 +413,56 @@ def find_already_present_insp_keys(replacements, bib_dbs):
     return set(already_present_insp_keys)
 
 
+# Any macro with "cite" in its name (\cite, \citep, \Citet*, \parencite,
+# \textcite, \nocite, \cites, ...), followed by any mix of [...]
+# optional arguments and {...} key groups.
+CITE_CMD_PAT = re.compile(
+    r"\\(?P<name>[a-zA-Z]*[cC]ite[a-zA-Z]*)\*?"
+    r"(?P<args>(?:\s*(?:\[[^\]]*\]|\{[^{}]*\}))+)"
+)
+CITE_ARG_PAT = re.compile(r"\[[^\]]*\]|\{([^{}]*)\}")
+# A key is a run of characters that aren't commas, whitespace, or %.
+CITE_KEY_PAT = re.compile(r"[^,\s%]+")
+
+
+def replace_cite_keys(tex, mapping):
+    """Replace citation keys inside citation commands only.
+
+    Only whole keys inside the {...} arguments of citation commands are
+    replaced; all surrounding whitespace and line breaks are preserved.
+    Keys inside %-comments within a citation are also replaced.
+
+    Parameters
+    ----------
+    tex: string
+      Contents of a tex file
+
+    mapping: dict
+      Maps old keys to new keys
+
+    Returns
+    -------
+    tex: string
+      The rewritten tex
+    """
+
+    def fix_keys(body):
+        return CITE_KEY_PAT.sub(lambda k: mapping.get(k.group(0), k.group(0)), body)
+
+    def fix_arg(arg):
+        if arg.group(1) is None:  # an optional [...] argument
+            return arg.group(0)
+        return "{" + fix_keys(arg.group(1)) + "}"
+
+    def fix_cmd(cmd):
+        if cmd.group("name") == "citetext":  # natbib: free text, not keys
+            return cmd.group(0)
+        prefix = cmd.group(0)[: cmd.start("args") - cmd.start()]
+        return prefix + CITE_ARG_PAT.sub(fix_arg, cmd.group("args"))
+
+    return CITE_CMD_PAT.sub(fix_cmd, tex)
+
+
 def rewrite_tex_file(texpath, replacements, backup=False):
     """Rewrite a tex file, replacing ADS keys with INSPIRE keys.
 
@@ -437,8 +487,8 @@ def rewrite_tex_file(texpath, replacements, backup=False):
         with texpath.with_suffix(".bak.tex").open("w") as backupfile:
             backupfile.write(tex)
 
-    for rep in replacements:
-        tex = tex.replace(rep["ads_key"], rep["insp_key"])
+    mapping = {rep["ads_key"]: rep["insp_key"] for rep in replacements}
+    tex = replace_cite_keys(tex, mapping)
 
     with texpath.open("w") as texfile:
         texfile.write(tex)
