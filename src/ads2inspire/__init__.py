@@ -544,3 +544,139 @@ def append_needed_to_bib_file(bibpath, replacements, bib_dbs, backup=False):
 
     with bibpath.open("w") as bibfile:
         bibfile.write(bib)
+
+
+def find_bib_entry_spans(bib, key):
+    """Find the text spans of all bib entries with a given key.
+
+    Parameters
+    ----------
+    bib: string
+      Contents of a bib file
+
+    key: string
+      The citation key to look for (matched case-insensitively, as
+      BibTeX does)
+
+    Returns
+    -------
+    spans: array of (int, int)
+      Each tuple is (start, end) such that `bib[start:end]` is the whole
+      entry, from the "@" through the closing brace or parenthesis.
+    """
+
+    entry_pat = re.compile(
+        r"@\s*[a-zA-Z]+\s*([{(])\s*" + re.escape(key) + r"\s*,", re.IGNORECASE
+    )
+
+    spans = []
+    for match in entry_pat.finditer(bib):
+        closer = "}" if match.group(1) == "{" else ")"
+        depth = 0  # brace depth inside the entry
+        end = None
+        for i in range(match.end(), len(bib)):
+            c = bib[i]
+            if c == "{":
+                depth += 1
+            elif c == "}":
+                if depth == 0 and closer == "}":
+                    end = i + 1
+                    break
+                depth -= 1
+            elif c == ")" and depth == 0 and closer == ")":
+                end = i + 1
+                break
+        if end is None:
+            print(f"Could not find the end of the bib entry for {key}; leaving it alone")
+            continue
+        spans.append((match.start(), end))
+
+    return spans
+
+
+def replace_entries_in_bib_files(bib_paths, replacements, bib_dbs, backup=False):
+    """Replace old bib entries in place with their INSPIRE entries.
+
+    Each old entry (found by its "ads_key") is replaced, in whichever
+    bib file contains it, by the INSPIRE entry.  If the INSPIRE entry
+    is already present in some bib file, or was already inserted for
+    another old key, the old entry is deleted instead.  INSPIRE entries
+    that do not replace any old entry (e.g. from `--fill-missing`) are
+    appended to the first bib file.  Text outside of the replaced
+    entries is left untouched.
+
+    Parameters
+    ----------
+    bib_paths: array of PathLike
+      Paths to the bib files, as returned by `load_bib_dbs`
+
+    replacements: array of dict
+      Dicts mapping ADS keys to INSPIRE keys, with bib entries.
+      Each dict has keys "ads_key", "insp_key", and "bib_str".
+
+    bib_dbs: array of `bibtexparser.bibdatabase.BibDatabase`
+      The parsed contents of `bib_paths`, in the same order
+
+    backup: bool, optional [default: False]
+      If True, first back up each bib file that is changed (using
+      suffix ".bak.bib")
+    """
+
+    already_present_insp_keys = find_already_present_insp_keys(replacements, bib_dbs)
+    inserted_insp_keys = set()
+
+    new_bibs = []
+    for bibpath, bib_db in zip(bib_paths, bib_dbs):
+        bibpath = Path(bibpath)
+        with bibpath.open("r") as bibfile:
+            bib = bibfile.read()
+
+        edits = []  # (start, end, new_text)
+        for rep in replacements:
+            if rep["ads_key"] == rep["insp_key"]:
+                continue
+            if rep["ads_key"] not in bib_db.entries_dict:
+                continue
+            for start, end in find_bib_entry_spans(bib, rep["ads_key"]):
+                insp_key = rep["insp_key"]
+                if insp_key in already_present_insp_keys or insp_key in inserted_insp_keys:
+                    # Delete the old entry, along with its trailing newline
+                    if bib.startswith("\n", end):
+                        end += 1
+                    edits.append((start, end, ""))
+                else:
+                    edits.append((start, end, rep["bib_str"].strip()))
+                    inserted_insp_keys.add(insp_key)
+
+        # Apply from the end of the file backwards so earlier offsets stay valid
+        new_bib = bib
+        for start, end, new_text in sorted(edits, reverse=True):
+            new_bib = new_bib[:start] + new_text + new_bib[end:]
+
+        new_bibs.append((bibpath, bib, new_bib))
+
+    # Anything not yet in a bib file gets appended to the first one
+    to_append = []
+    for rep in replacements:
+        insp_key = rep["insp_key"]
+        if insp_key not in already_present_insp_keys and insp_key not in inserted_insp_keys:
+            to_append.append(rep["bib_str"])
+            inserted_insp_keys.add(insp_key)
+
+    if to_append and new_bibs:
+        bibpath, bib, new_bib = new_bibs[0]
+        breaker = "%" * 60 + "\n"
+        new_bib = new_bib + "\n" + breaker + breaker + "\n"
+        for bib_str in to_append:
+            new_bib = new_bib + bib_str + "\n"
+        new_bibs[0] = (bibpath, bib, new_bib)
+
+    for bibpath, bib, new_bib in new_bibs:
+        if new_bib == bib:
+            continue
+        print(f"rewriting {bibpath}, backup={backup}")
+        if backup:
+            with bibpath.with_suffix(".bak.bib").open("w") as backupfile:
+                backupfile.write(bib)
+        with bibpath.open("w") as bibfile:
+            bibfile.write(new_bib)

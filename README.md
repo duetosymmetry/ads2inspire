@@ -49,7 +49,7 @@ python -m pip install "ads2inspire@git+https://github.com/duetosymmetry/ads2insp
 First latex/bibtex/latex your file, then run
 
 ```shell
-ads2inspire [--backup] [--filter-type [ads|all]] [--fill-missing] auxfile.aux [texfile1.tex [texfile2.tex [...]]]
+ads2inspire [--backup] [--filter-type [ads|all]] [--fill-missing] [--replace-entries] auxfile.aux [texfile1.tex [texfile2.tex [...]]]
 ```
 
 If your main tex file is named `wonderful.tex`, then your auxfile will be named `wonderful.aux`.
@@ -62,6 +62,13 @@ look like INSPIRE keys).
 The `--fill-missing` flag will query for INSPIRE-like keys that were
 referenced in the LaTeX source, but missing from the .bib file, and
 fill them into the .bib file if found.
+The `--replace-entries` flag changes how the .bib files are updated:
+instead of appending the INSPIRE entries to the first .bib file, each
+old entry is replaced in place by its INSPIRE entry, in whichever .bib
+file it lives in.  If the INSPIRE entry is already present, the old
+entry is simply deleted.  The rest of each .bib file is left untouched.
+Note that this deletes the old entries, so any other documents that
+cite them from a shared .bib file will need updating too.
 
 ## Contributing
 

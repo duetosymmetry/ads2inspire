@@ -12,6 +12,7 @@ from . import (
     get_insp_replacements_query,
     rewrite_tex_file,
     append_needed_to_bib_file,
+    replace_entries_in_bib_files,
     missing_insp_keys,
     missing_key_dummy_mapping,
 )
@@ -46,7 +47,13 @@ filter_map = {"ads": filter_ads_keys, "all": filter_not_insp_keys}
     help="If passed, INSPIRE-like citation keys that were referenced in the LaTeX source but missing from the .bib file will be searched for and inserted if found.",
     is_flag=True,
 )
-def ads2inspire(auxpath, texpath, backup, filter_type, fill_missing):
+@click.option(
+    "--replace-entries",
+    "-r",
+    help="If passed, old bib entries are replaced in place (in whichever .bib file holds them) by the INSPIRE entries, instead of appending the INSPIRE entries to the first .bib file. Old entries whose INSPIRE entry is already present are deleted.",
+    is_flag=True,
+)
+def ads2inspire(auxpath, texpath, backup, filter_type, fill_missing, replace_entries):
     """
     Replace ADS citations with the appropriate INSPIRE ones in latex and bibtex
 
@@ -55,7 +62,8 @@ def ads2inspire(auxpath, texpath, backup, filter_type, fill_missing):
     TEXPATH is the Path to the LaTeX file(s) to rewrite
 
     You should first run latex/bibtex/latex/latex on your work before running this script.
-    The first .bib file named within AUXPATH will receive the new entries.
+    The first .bib file named within AUXPATH will receive the new entries
+    (unless --replace-entries is passed).
     """
 
     auxpath = Path(auxpath)
@@ -87,5 +95,8 @@ def ads2inspire(auxpath, texpath, backup, filter_type, fill_missing):
         print(f"rewriting {path}, backup={backup}")
         rewrite_tex_file(path, replacements, backup=backup)
 
-    print(f"appending to {bib_path_strs[0]}")
-    append_needed_to_bib_file(bib_path_strs[0], replacements, bib_dbs, backup=backup)
+    if replace_entries:
+        replace_entries_in_bib_files(bib_path_strs, replacements, bib_dbs, backup=backup)
+    else:
+        print(f"appending to {bib_path_strs[0]}")
+        append_needed_to_bib_file(bib_path_strs[0], replacements, bib_dbs, backup=backup)
