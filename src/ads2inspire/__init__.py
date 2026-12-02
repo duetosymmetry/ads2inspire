@@ -3,6 +3,7 @@ import re
 from time import sleep
 import urllib.request
 import bibtexparser
+from bibtexparser.middlewares import NormalizeFieldKeys
 
 
 def parse_aux(aux_path):
@@ -74,38 +75,32 @@ def load_bib_dbs(bib_path_strs):
       The Path objects for .bib files that were found and successfully
       parsed.
 
-    bib_dbs: array of `bibtexparser.bibdatabase.BibDatabase`
-      The corresponding BibDatabase objects, see documentation for
-      bibtexparser for details.
+    bib_dbs: array of `bibtexparser.Library`
+      The corresponding Library objects, see documentation for
+      bibtexparser (v2) for details.
     """
-
-    parser = bibtexparser.bparser.BibTexParser(common_strings = True,
-                                               ignore_nonstandard_types = False)
 
     bib_paths = []
     bib_dbs = []
     for path_str in bib_path_strs:
         if Path(path_str).exists():
-            try:
-                with open(Path(path_str), "r") as bib_file:
-                    bib_db = bibtexparser.load(bib_file, parser)
-                    bib_paths.append(path_str)
-                    bib_dbs.append(bib_db)
-            except Exception as e:
-                print(f"{path_str} exists but parsing failed, error:")
-                print(repr(e))
+            path = path_str
         elif Path(path_str + ".bib").exists():
-            try:
-                with open(Path(path_str + ".bib"), "r") as bib_file:
-                    bib_db = bibtexparser.load(bib_file, parser)
-                    bib_paths.append(path_str + ".bib")
-                    bib_dbs.append(bib_db)
-            except Exception as e:
-                print(f"{path_str} exists but parsing failed, error")
-                print(repr(e))
+            path = path_str + ".bib"
         else:
             print(f"Neither {path_str} nor {path_str}.bib exist")
-            pass
+            continue
+
+        try:
+            # Lowercase field names (e.g. DOI -> doi), as bibtexparser v1 did
+            bib_db = bibtexparser.parse_file(path, append_middleware=[NormalizeFieldKeys()])
+        except Exception as e:
+            print(f"{path} exists but parsing failed, error:")
+            print(repr(e))
+            continue
+
+        bib_paths.append(path)
+        bib_dbs.append(bib_db)
 
     return bib_paths, bib_dbs
 
@@ -157,7 +152,7 @@ def missing_insp_keys(cite_keys, bib_dbs):
     cite_keys: array of string
       Bibtex keys to filter
 
-    bib_dbs: array of `bibtexparser.bibdatabase.BibDatabase`
+    bib_dbs: array of `bibtexparser.Library`
 
     Returns
     -------
@@ -212,7 +207,7 @@ def filter_matchable_fields(cite_keys, bib_dbs, desired_fields=["eprint", "doi"]
     cite_keys: array of string
       Bibtex keys to filter
 
-    bib_dbs: array of `bibtexparser.bibdatabase.BibDatabase`
+    bib_dbs: array of `bibtexparser.Library`
 
     desired_fields: array of string, optional [default: `['eprint', 'doi']`]
       Fields whose presence lets us search in another DB.
@@ -396,7 +391,7 @@ def find_already_present_insp_keys(replacements, bib_dbs):
     replacements: array of dict
       Each dict has keys "ads_key", "insp_key", and "bib_str".
 
-    bib_dbs: array of `bibtexparser.bibdatabase.BibDatabase`
+    bib_dbs: array of `bibtexparser.Library`
 
     Returns
     -------
@@ -509,7 +504,7 @@ def append_needed_to_bib_file(bibpath, replacements, bib_dbs, backup=False):
       Dicts mapping ADS keys to INSPIRE keys, with bib entries.
       Each dict has keys "ads_key", "insp_key", and "bib_str".
 
-    bib_dbs: array of `bibtexparser.bibdatabase.BibDatabase`
+    bib_dbs: array of `bibtexparser.Library`
 
     backup: bool, optional [default: False]
       If True, first back up the bib file (using suffix ".bak.bib")
