@@ -72,8 +72,19 @@ cite them from a shared .bib file will need updating too.
 
 ## Contributing
 
-Note that I have done very little testing! Want to pitch in and help make this code better?
 Please fork and send me PRs!
+
+To run the tests from the repository root, use
+
+```shell
+python -m pip install '.[test]'
+python -m pytest
+```
+
+The tests work on temporary copies of the sample files and simulate INSPIRE
+responses locally. If `latex` and `bibtex` are on your PATH, pytest also compiles
+a document before and after conversion and checks the resulting bibliography.
+CI runs this test with `texlive-latex-base`.
 
 TODO:
 - More testing
